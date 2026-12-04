@@ -175,7 +175,7 @@ public class InfectionEventHandler {
 				entity.addEffect(new MobEffectInstance(HordesInfection.INFECTED.get(), InfectedEffect.getInfectionTime(entity), amplifier + 1));
 				if (entity instanceof ServerPlayer) InfectionPacketHandler.sendTo(new InfectMessage(false), (ServerPlayer) entity);
 			}
-			else entity.hurt(HordesInfection.getInfectionDamage(entity), Float.MAX_VALUE);
+			else HordesInfection.killFromInfection(entity);
 		}
 	}
 
