@@ -1,4 +1,4 @@
-"""2つの電荷がつくる電場の強さ(スカラー場)をグレースケールでリアルタイム表示する。
+"""2つの電荷がつくる電場の強さ(スカラー場)を白黒のコントラストでリアルタイム表示する。
 
 実行するとウィンドウが開き、閉じるまでアニメーションが動き続ける(ファイル出力なし)。
 必要なライブラリ: numpy, pygame   (pip install numpy pygame)
@@ -24,12 +24,14 @@ PERIOD = 5.0                       # 往復の周期 [秒]
 AMPLITUDE = 4.2                    # 振幅(表示範囲の高さの半分 3.0 より大きい)
 OMEGA = 2.0 * np.pi / PERIOD
 
-# ---- 計算・濃淡の定数(全フレーム共通) --------------------------------------
+# ---- 計算・白黒変換の定数(全フレーム共通の固定値) --------------------------
 EPS = 0.03                         # 距離に足す微小値(発散防止)
-E_BLACK = 0.1                      # これ以下の強さは黒(遠方の最弱部より少し下)
-E_WHITE = 5.0                      # これ以上の強さは白で打ち切る
-LOG_BLACK = np.log(E_BLACK)        # 対数で圧縮し [E_BLACK, E_WHITE] を [黒, 白] に割り当てる
-GRAY_SCALE = 255.0 / (np.log(E_WHITE) - LOG_BLACK)
+# しきい値: 単独の電荷から距離 1.25 の位置の強さ(1/1.25)。
+# 2電荷の中点(各電荷から 1.75)では 2/1.75≈1.14 としきい値を超えるので、
+# 電荷が近づくと白い領域が2つをつなぐ橋のように変形する。
+E_THRESHOLD = 0.8
+STEEPNESS = 30.0                   # S字カーブの急さ(大きいほどグレーの帯が細い)
+LOG_THRESHOLD = np.log(E_THRESHOLD)
 
 FPS = 30
 DOT_RADIUS = 7
@@ -67,9 +69,15 @@ def field_strength(red, blue):
 
 
 def to_gray(e):
-    """電場の大きさを 0(黒)〜255(白) の階調にする。基準は全フレーム固定なのでちらつかない。"""
-    g = (np.log(e) - LOG_BLACK) * GRAY_SCALE
-    return np.clip(g, 0.0, 255.0).astype(np.uint8)
+    """電場の大きさを白黒に変換する。
+
+    log(E) をしきい値まわりの急なシグモイド(S字カーブ)に通すので、
+    しきい値より強いところはほぼ白、弱いところはほぼ黒になり、
+    境目だけがごく細いグレーの帯になる。基準は全フレーム固定。
+    """
+    z = STEEPNESS * (np.log(e) - LOG_THRESHOLD)
+    g = 255.0 / (1.0 + np.exp(-np.clip(z, -30.0, 30.0)))
+    return g.astype(np.uint8)
 
 
 def to_screen(p):
@@ -85,7 +93,7 @@ def main():
     pygame.display.set_caption("2つの電荷がつくる電場の強さ")
     clock = pygame.time.Clock()
 
-    field_surf = pygame.Surface((NX, NY), depth=8)          # 8bit のグレースケール画像
+    field_surf = pygame.Surface((NX, NY), depth=8)          # 8bit の白黒(256階調)画像
     field_surf.set_palette([(i, i, i) for i in range(256)])
 
     start_ms = pygame.time.get_ticks()
@@ -101,13 +109,15 @@ def main():
         t = (pygame.time.get_ticks() - start_ms) / 1000.0
         red, blue = charge_positions(t)
 
-        # 毎フレーム、全ピクセルの電場を計算し直して濃淡画像にする
+        # 毎フレーム、全ピクセルの電場を計算し直して白黒画像にする
         pygame.surfarray.blit_array(field_surf, to_gray(field_strength(red, blue)))
         screen.blit(pygame.transform.smoothscale(field_surf.convert(), (WIN_W, WIN_H)), (0, 0))
 
-        # 電荷の位置に小さな円を重ねる(画面外のときは自然に見えなくなる)
-        pygame.draw.circle(screen, (255, 40, 40), to_screen(red), DOT_RADIUS)
-        pygame.draw.circle(screen, (40, 110, 255), to_screen(blue), DOT_RADIUS)
+        # 電荷の位置に小さな円を重ねる(白地でも見えるよう黒い縁取りをつける)(画面外のときは自然に見えなくなる)
+        for pos, color in ((red, (230, 30, 30)), (blue, (30, 90, 255))):
+            center = to_screen(pos)
+            pygame.draw.circle(screen, (0, 0, 0), center, DOT_RADIUS + 2)
+            pygame.draw.circle(screen, color, center, DOT_RADIUS)
 
         pygame.display.flip()
         clock.tick(FPS)
